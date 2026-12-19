@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quizzy</title>
+<style>
+:root{--bg:#fff;--ink:#111;--soft:#4d4d4d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.45 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.65rem;margin:0 0 8px;line-height:1.2}
+h2{font-size:1.3rem;margin:10px 0 12px}
+h3{font-size:1.05rem;margin:18px 0 6px}
+p{margin:8px 0}.soft{color:var(--soft);font-size:.9rem}
+button{font:inherit;color:var(--ink);background:#fff;border:2px solid var(--ink);border-radius:10px;padding:10px 14px;cursor:pointer;min-height:46px}
+button.main{background:var(--ink);color:#fff}
+button.on{background:var(--ink);color:#fff}
+button:disabled{cursor:default}
+button:focus-visible,input:focus-visible{outline:3px dashed var(--ink);outline-offset:3px}
+input[type=text]{font:inherit;color:var(--ink);background:#fff;border:2px solid var(--ink);border-radius:10px;padding:10px 12px;width:100%;min-height:46px}
+label{display:block;margin-top:12px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.top button{min-height:38px;padding:4px 12px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.opt{text-align:left;display:flex;gap:12px;align-items:center}
+.opt b{border:2px solid var(--ink);border-radius:6px;min-width:30px;text-align:center}
+.opt.good{background:var(--ink);color:#fff}.opt.good b{border-color:#fff}
+.opt.bad{border-style:dashed;text-decoration:line-through}
+.opt.gone{border-style:dotted;opacity:1;text-decoration:line-through;color:var(--soft)}
+.opt:disabled{color:var(--ink)}.opt.good:disabled{color:#fff}.opt.gone:disabled{color:var(--soft)}
+#why{border-left:5px solid var(--ink);padding:4px 14px;margin-top:14px}
+.box{border:2px solid var(--ink);border-radius:12px;padding:14px;margin-top:14px}
+.timer{height:14px;border:2px solid var(--ink);border-radius:8px;margin:8px 0;overflow:hidden}
+.timer i{display:block;height:100%;background:var(--ink)}
+.code{font:700 1.6rem/1.2 ui-monospace,monospace;border:3px double var(--ink);border-radius:10px;padding:10px 14px;display:inline-block;margin:6px 0;word-break:break-all}
+.qr img{width:220px;height:220px;image-rendering:pixelated;display:block;margin:8px 0}
+.board ol{list-style:none;margin:8px 0 0;padding:0}
+.board li{display:grid;grid-template-columns:3.2rem 1fr auto;gap:8px;align-items:center;border:2px solid var(--ink);border-radius:10px;padding:6px 10px;margin:6px 0}
+.board li.me{border-width:4px}
+.board li.top3{border-style:double;border-width:4px}
+.board .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board .track{grid-column:1/-1;height:8px;border:1px solid var(--ink);border-radius:4px;overflow:hidden}
+.board .fill{height:100%;background:var(--ink)}
+.mini{border:2px dashed var(--ink);border-radius:10px;padding:6px 10px;margin:8px 0;font-size:.95rem}
+.badge{display:inline-block;border:2px solid var(--ink);border-radius:20px;padding:2px 12px;margin:4px 6px 4px 0}
+.badge.no{border-style:dashed;color:var(--soft)}
+.key li{margin:12px 0}.key .mine{font-weight:700}
+textarea{font:inherit;font-size:.9rem;color:var(--ink);background:#fff;border:2px solid var(--ink);border-radius:10px;padding:10px 12px;width:100%;min-height:110px;margin-top:8px}
+input[type=file]{font:inherit;margin-top:10px;max-width:100%}
+</style>
+<div id="app"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ---- pack de questions (JSON) : format {titre, parties:{"1":"…"}, questions:[{p,q,o:[bonne réponse en premier, …],e,s}]} ----
+let PACK=null,Q=[],PARTS={},LIB=[];
+function cleanPack(p){
+ if(!p||typeof p!=="object"||!Array.isArray(p.questions))return null;
+ const str=(x,m)=>String(x==null?"":x).trim().slice(0,m);const qs=[];
+ for(const x of p.questions.slice(0,200)){if(!x||typeof x!=="object")continue;
+  const q=str(x.q,300),o=Array.isArray(x.o)?x.o.map(v=>str(v,200)).filter(Boolean).slice(0,4):[];
+  if(!q||o.length<2)continue;let pt=parseInt(x.p,10);if(!(pt>=1&&pt<=9))pt=1;
+  qs.push({p:pt,q,o,e:str(x.e,500),s:str(x.s,60)})}
+ if(!qs.length)return null;
+ const names=(p.parties&&typeof p.parties==="object")?p.parties:{};const parties={};
+ qs.forEach(x=>{parties[x.p]=str(names[x.p],60)||"Partie "+x.p});
+ const out={titre:str(p.titre,80)||"Pack sans titre",parties,questions:qs};
+ return JSON.stringify(out).length>150000?null:out}
+function applyPack(p){PACK=p;Q=p.questions.map(x=>[x.p,x.q,x.o,0,x.e,x.s]);PARTS=Object.assign({},p.parties);
+ S.cfg.parts=Object.keys(PARTS).map(Number).sort();S.cfg.n=Math.min(10,Q.length)||10}
+function clearPack(){PACK=null;Q=[];PARTS={}}
+function saveLib(){try{localStorage.setItem("qlive-packs",JSON.stringify(LIB));localStorage.setItem("qlive-cur",PACK?PACK.titre:"")}catch(e){}}
+function loadLib(){try{LIB=(JSON.parse(localStorage.getItem("qlive-packs")||"[]")||[]).map(cleanPack).filter(Boolean).slice(0,20);
+ const cur=localStorage.getItem("qlive-cur");const p=LIB.find(x=>x.titre===cur)||LIB[0];if(p)applyPack(p)}catch(e){LIB=[]}}
+function importText(t){let d;
+ try{d=JSON.parse(String(t).trim().replace(/^```(?:json)?/i,"").replace(/```$/,"").trim())}catch(e){S.err="Ce texte n'est pas un JSON valide. Colle le pack tel que Claude l'a généré.";return}
+ const p=cleanPack(d);if(!p){S.err="Pack invalide ou trop volumineux : il faut au moins une question avec 2 à 4 réponses.";return}
+ LIB=LIB.filter(x=>x.titre!==p.titre);LIB.unshift(p);LIB=LIB.slice(0,20);applyPack(p);saveLib();
+ S.err="";S.msg="Pack chargé : "+p.titre+" ("+p.questions.length+" questions).";S.packTxt=""}
+const L="ABCD";
+const base={v:"home",back:"home",role:"play",name:"",team:"",codeIn:"",err:"",shufA:true,
+ cfg:{n:10,parts:[1,2,3],timer:20,neg:false,seed:Math.random().toString(36).slice(2,6)},
+ order:[],perm:[],n:0,i:0,pick:null,shown:false,score:0,streak:0,maxStreak:0,log:[],jok:2,hidden:[],t0:0,timer:20,neg:false,flash:0,comeback:false,lastGain:0,lastTxt:""};
+let S=JSON.parse(JSON.stringify(base));
+let TICK=null,ROOM=null,ROOMNAME=null,CURR=null,UNSUB=null,PEERS=[],RSTATE="idle";
+const app=document.getElementById("app");
+function el(t,txt,cls){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
+function btn(txt,fn,cls){const b=el("button",txt,cls);b.type="button";b.onclick=()=>{fn();render()};return b}
+function row(...c){const r=el("div",null,"row");r.append(...c);return r}
+function hash(s){let h=1779033703^s.length;for(let i=0;i<s.length;i++){h=Math.imul(h^s.charCodeAt(i),3432918353);h=h<<13|h>>>19}return h>>>0}
+function rng(seed){let a=hash(seed);return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuf(a,r){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function poolOf(parts){return Q.map((q,i)=>i).filter(i=>parts.includes(Q[i][0]))}
+function codeOf(c){return [c.n,c.parts.join(""),c.timer,c.neg?1:0,c.seed].join(".")}
+function parseCode(s){const p=String(s||"").trim().toLowerCase().split(".");if(p.length!==5)return null;
+ const n=+p[0],parts=p[1].split("").map(Number),timer=+p[2],neg=p[3]==="1",seed=p[4];
+ if(!(n>=1&&n<=60)||!parts.length||parts.some(x=>!(x>=1&&x<=9))||![0,15,20,30].includes(timer)||!/^[a-z0-9]{2,8}$/.test(seed))return null;
+ return{n,parts:[...new Set(parts)].sort(),timer,neg,seed}}
+function curCfg(){if(S.role==="play"){return parseCode(S.codeIn)||{n:10,parts:[1,2,3],timer:20,neg:false,seed:"libre"}}return S.cfg}
+// ---- salle en direct (Supabase Realtime : Presence + Broadcast, aucune table, rien n'est stocké) ----
+const SB_URL="https://yiuloyqlrvbptvgkuizl.supabase.co",SB_KEY="sb_publishable_3ZSKqale1-ekl-KDZUs6DQ_Y521ftcV";
+let SB=null;try{SB=window.supabase.createClient(SB_URL,SB_KEY,{realtime:{params:{eventsPerSecond:10}}})}catch(e){}
+const UID=Math.random().toString(36).slice(2,10);
+let CH=null,HOSTGO=false,RECVGO=false,pubT=null,NEEDT=null;
+function roomNameNow(){if(S.role==="solo")return null;if(S.role==="host")return "s-"+codeOf(S.cfg);
+ if(S.v==="home")return null;const c=parseCode(S.codeIn);return c?"s-"+codeOf(c):null}
+function ensureRoom(name){
+ if(ROOMNAME===name)return;
+ ROOMNAME=name;PEERS=[];HOSTGO=false;RECVGO=false;clearTimeout(pubT);clearInterval(NEEDT);if(S.role==="play")clearPack();
+ if(CH){const o=CH;CH=null;try{SB.removeChannel(o)}catch(e){}}
+ if(!name){RSTATE="idle";drawBoards();return}
+ if(!SB){RSTATE="off";drawBoards();return}
+ RSTATE="connecting";drawBoards();
+ const ch=SB.channel("quiz:"+name,{config:{presence:{key:UID},broadcast:{self:false}}});CH=ch;
+ ch.on("presence",{event:"sync"},()=>{if(CH!==ch)return;const st=ch.presenceState();PEERS=[];
+   for(const k in st){const a=st[k];const x=a[a.length-1];if(x&&typeof x==="object")PEERS.push({me:k===UID,x})}
+   checkGo();drawBoards()})
+  .on("broadcast",{event:"go"},m=>{if(CH!==ch||S.role!=="play")return;const pk=cleanPack(m&&m.payload&&m.payload.pack);if(pk){applyPack(pk);RECVGO=true;checkGo()}})
+  .on("broadcast",{event:"need"},()=>{if(CH===ch&&S.role==="host"&&HOSTGO)sendGo()})
+  .subscribe(st=>{if(CH!==ch)return;
+   if(st==="SUBSCRIBED"){RSTATE="on";track();drawBoards();const ask=()=>{if(CH===ch&&S.role==="play"&&!RECVGO&&S.v==="wait")try{ch.send({type:"broadcast",event:"need",payload:{}})}catch(e){}};ask();clearInterval(NEEDT);NEEDT=setInterval(ask,2000)}
+   else if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED"){RSTATE="off";drawBoards()}})}
+function checkGo(){if(S.v!=="wait"||S.role!=="play")return;
+ if(RECVGO&&Q.length){startGame();render()}}
+function pub(){clearTimeout(pubT);pubT=setTimeout(track,250)}
+function track(){if(!CH||RSTATE!=="on")return;try{
+ const p=S.role==="host"?{role:"h",go:HOSTGO?1:0}:{role:"p",nm:(S.name.trim()||"Anonyme").slice(0,24),tm:S.team.trim().slice(0,24),sc:S.score|0,
+  qi:S.v==="q"?S.i+(S.shown?1:0):(S.v==="end"?S.n:0),n:S.v==="q"||S.v==="end"?S.n:curCfg().n,st:S.streak|0,dn:S.v==="end"?1:0};
+ CH.track(p).catch(()=>{})}catch(e){}}
+function sendGo(){try{CH.send({type:"broadcast",event:"go",payload:{pack:PACK}})}catch(e){}}
+function launch(){if(!PACK){S.err="Charge d'abord un pack de questions.";return}
+ if(!CH||RSTATE!=="on"){S.err="Connexion au direct en cours. Réessaie dans un instant.";return}
+ S.err="";HOSTGO=true;sendGo();track()}
+function joinSession(){if(!parseCode(S.codeIn)){S.err="Entre le code de session donné par ton formateur (ex. 10.123.20.0.k4x9).";return}
+ S.err="";S.v="wait";S.back="wait"}
+function players(){return PEERS.filter(p=>p.x.role==="p").map(p=>{const x=p.x;
+ return{me:p.me,nm:String(x.nm||"Anonyme").slice(0,24),tm:String(x.tm||"").slice(0,24),
+ sc:Math.max(-99999,Math.min(99999,Number(x.sc)||0)),qi:Math.max(0,Number(x.qi)||0),n:Math.max(0,Number(x.n)||0),dn:x.dn?1:0}})
+ .sort((a,b)=>b.sc-a.sc||b.qi-a.qi||a.nm.localeCompare(b.nm))}
+function ordinal(i){return i===0?"1er":(i+1)+"e"}
+function fillState(e){e.textContent=RSTATE==="on"?"Classement en direct : connecté ("+players().length+" joueur"+(players().length>1?"s":"")+")":
+ RSTATE==="connecting"?"Classement en direct : connexion…":
+ RSTATE==="off"?"Classement en direct indisponible : connexion impossible. Ton score reste affiché sur ton écran.":""}
+function fillMini(e){const ps=players();if(RSTATE!=="on"||!ps.length){e.textContent="Classement local : "+S.score+" pts";return}
+ const k=ps.findIndex(p=>p.me);e.textContent=k<0?"Classement : "+ps.length+" joueurs":"Classement : "+ordinal(k)+" sur "+ps.length+" · "+S.score+" pts"}
+function fillBoard(c){c.replaceChildren();
+ if(RSTATE!=="on"){c.append(el("p","Le classement en direct apparaît ici dès que la connexion est établie.","soft"));return}
+ const ps=players();if(!ps.length){c.append(el("p","Personne dans la session pour l'instant.","soft"));return}
+ const max=Math.max(1,...ps.map(p=>p.sc));
+ c.append(el("h3","Classement individuel"));const ol=el("ol");
+ ps.forEach((p,k)=>{const li=el("li",null,(p.me?"me ":"")+(k<3&&p.sc>0?"top3":""));
+  li.append(el("b",ordinal(k)),el("span",p.nm+(p.tm?" · "+p.tm:"")+(p.me?" (toi)":""),"nm"),el("span",p.sc+" pts · "+(p.dn?"terminé":p.qi+"/"+(p.n||"?"))));
+  const t=el("div",null,"track"),f=el("div",null,"fill");f.style.width=Math.max(0,Math.round(100*p.sc/max))+"%";t.append(f);li.append(t);ol.append(li)});
+ c.append(ol);
+ const g={};ps.filter(p=>p.tm).forEach(p=>{(g[p.tm]=g[p.tm]||[]).push(p)});
+ const ts=Object.entries(g).map(([n,a])=>({n,k:a.length,avg:Math.round(a.reduce((s,p)=>s+p.sc,0)/a.length)})).sort((a,b)=>b.avg-a.avg);
+ if(ts.length){c.append(el("h3","Classement des équipes (moyenne par joueur)"));const o2=el("ol");const m2=Math.max(1,...ts.map(t=>t.avg));
+  ts.forEach((t,k)=>{const li=el("li",null,k===0?"top3":"");li.append(el("b",ordinal(k)),el("span",t.n+" · "+t.k+" joueur"+(t.k>1?"s":""),"nm"),el("span",t.avg+" pts"));
+   const tr=el("div",null,"track"),f=el("div",null,"fill");f.style.width=Math.max(0,Math.round(100*t.avg/m2))+"%";tr.append(f);li.append(tr);o2.append(li)});c.append(o2)}}
+function drawBoards(){document.querySelectorAll(".board").forEach(fillBoard);document.querySelectorAll(".mini").forEach(fillMini);document.querySelectorAll(".rstate").forEach(fillState)}
+// ---- formulaire ----
+function field(label,key,ph,max){const w=el("div");const l=el("label",label);const i=document.createElement("input");i.type="text";i.id="f-"+key;i.value=S[key];i.placeholder=ph||"";i.maxLength=max||40;i.autocomplete="off";
+ i.oninput=()=>{S[key]=i.value;S.err="";if(key==="name"||key==="team"){try{localStorage.setItem("e4-"+key,S[key])}catch(e){}pub()}};l.htmlFor=i.id;w.append(l,i);return w}
+function cfgUI(){const w=el("div",null,"box");w.append(el("h2","Réglages de la session"));
+ const pool=poolOf(S.cfg.parts).length;
+ w.append(el("p","Nombre de questions (maximum disponible : "+pool+")"));
+ w.append(row(...[5,10,15,20,30].map(n=>btn(n+"",()=>S.cfg.n=n,S.cfg.n===n?"on":""))));
+ w.append(el("p","Parties du pack"));
+ w.append(row(...Object.keys(PARTS).map(Number).map(k=>btn(k+". "+PARTS[k],()=>{const a=S.cfg.parts;const j=a.indexOf(k);if(j>=0){if(a.length>1)a.splice(j,1)}else{a.push(k);a.sort()}},S.cfg.parts.includes(k)?"on":""))));
+ w.append(el("p","Chrono par question"));
+ w.append(row(...[[0,"Sans chrono"],[15,"15 s"],[20,"20 s"],[30,"30 s"]].map(([v,t])=>btn(t,()=>S.cfg.timer=v,S.cfg.timer===v?"on":""))));
+ w.append(row(btn((S.cfg.neg?"Activé : ":"Désactivé : ")+"−50 points par mauvaise réponse",()=>S.cfg.neg=!S.cfg.neg,S.cfg.neg?"on":"")));
+ return w}
+function qrBox(){const url=location.href.split(/[?#]/)[0]+"?c="+encodeURIComponent(codeOf(S.cfg));const b=el("div",null,"box qr");b.append(el("h3","QR code d'accès"));const holder=el("div");
+ try{const q=qrcode(0,"M");q.addData(url);q.make();const im=document.createElement("img");im.alt="QR code d'accès au quiz";im.src=q.createDataURL(6,4);holder.append(im)}catch(e){holder.append(el("p","QR code indisponible.","soft"))}
+ b.append(holder,el("p","Le QR code ouvre le quiz avec le code de session déjà rempli : les élèves n'ont plus qu'à saisir leur prénom.","soft"));return b}
+function packBox(){const b=el("div",null,"box");b.append(el("h2","Pack de questions"));const np=Object.keys(PARTS).length;
+ b.append(el("p",PACK?PACK.titre+" · "+Q.length+" questions · "+np+" partie"+(np>1?"s":""):"Aucun pack chargé.",PACK?"mine":""));
+ if(S.msg)b.append(el("p",S.msg,"soft"));
+ if(LIB.length>1)b.append(row(...LIB.map(p=>btn(p.titre,()=>{applyPack(p);saveLib();S.msg=""},PACK&&PACK.titre===p.titre?"on":""))));
+ b.append(el("h3","Importer un pack"));
+ const ta=document.createElement("textarea");ta.placeholder="Colle ici le pack généré par Claude (JSON)";ta.value=S.packTxt||"";ta.setAttribute("aria-label","Texte du pack");ta.oninput=()=>{S.packTxt=ta.value};b.append(ta);
+ b.append(row(btn("Charger le texte collé",()=>{S.msg="";importText(S.packTxt||"")},"main")));
+ const fi=document.createElement("input");fi.type="file";fi.accept=".json,.txt,application/json,text/plain";fi.setAttribute("aria-label","Importer un fichier de pack");
+ fi.onchange=()=>{const f=fi.files&&fi.files[0];if(!f)return;if(f.size>300000){S.err="Fichier trop volumineux.";render();return}
+  const r=new FileReader();r.onload=()=>{S.msg="";importText(String(r.result||""));render()};r.readAsText(f)};b.append(fi);
+ if(PACK)b.append(row(btn("Retirer ce pack de la bibliothèque",()=>{const t=PACK.titre;LIB=LIB.filter(x=>x.titre!==t);clearPack();if(LIB[0])applyPack(LIB[0]);saveLib();S.msg=""})));
+ b.append(el("p","Pour créer un pack : envoie le PDF de ton cours à Claude, il te renvoie un pack à coller ici. Le pack reste dans ce navigateur. Les élèves le reçoivent au lancement de la session, rien n'est stocké en ligne.","soft"));
+ return b}
+// ---- jeu ----
+function startGame(){
+ if(!Q.length){S.err="Charge d'abord un pack de questions.";return}
+ if(S.role==="play"&&S.codeIn.trim()&&!parseCode(S.codeIn)){S.err="Code invalide. Vérifie les points et les chiffres.";return}
+ const c=curCfg();const r=rng(c.seed);let pl=poolOf(c.parts);if(!pl.length)pl=poolOf(Object.keys(PARTS).map(Number));const pool=shuf(pl,r);
+ S.order=pool.slice(0,Math.min(c.n,pool.length));S.n=S.order.length;
+ S.perm=Q.map(q=>{const id=q[2].map((_,i)=>i);return S.shufA?shuf(id,Math.random):id});
+ Object.assign(S,{v:"q",back:"q",i:0,pick:null,shown:false,score:0,streak:0,maxStreak:0,log:[],jok:2,hidden:[],timer:c.timer,neg:c.neg,flash:0,comeback:false,lastTxt:"",t0:performance.now(),err:""});
+ pub()}
+function answer(orig){
+ if(S.shown)return;const qi=S.order[S.i],good=Q[qi][3];const el0=performance.now()-S.t0;
+ const ok=orig===good;let gain=0,txt="";
+ if(ok){const f=S.timer?Math.max(0,1-el0/(S.timer*1000)):0;const sp=Math.round(50*f),sb=Math.min(50,10*S.streak);
+  gain=100+sp+sb;txt="+"+gain+" pts (base 100"+(sp?", rapidité +"+sp:"")+(sb?", série +"+sb:"")+")";
+  if(el0<5000)S.flash++;if(S.log.length>=2&&!S.log[S.log.length-1].ok&&!S.log[S.log.length-2].ok)S.comeback=true;
+  S.streak++;S.maxStreak=Math.max(S.maxStreak,S.streak)}
+ else{gain=S.neg?-50:0;txt=(orig===null?"Temps écoulé. ":"Raté. ")+(gain?gain+" pts":"0 point");S.streak=0}
+ S.score+=gain;S.pick=orig;S.shown=true;S.log.push({qi,ok,pick:orig,t:Math.round(el0/100)/10});S.lastTxt=txt;pub()}
+function next(){if(S.i<S.n-1){S.i++;S.pick=null;S.shown=false;S.hidden=[];S.t0=performance.now()}else{S.v="end";S.back="end"}pub()}
+function joker(){if(S.jok<=0||S.hidden.length)return;const qi=S.order[S.i],good=Q[qi][3];const wrong=S.perm[qi].map((o,k)=>o!==good?k:-1).filter(k=>k>=0);const nh=Math.min(2,wrong.length-1);if(nh<1)return;S.hidden=shuf(wrong,Math.random).slice(0,nh);S.jok--}
+function title(acc){return acc>=.95?"Directeur commercial":acc>=.8?"Responsable de secteur":acc>=.6?"Conseiller commercial":acc>=.4?"Assistant commercial":"Stagiaire"}
+function startTimer(){clearInterval(TICK);if(S.v!=="q"||S.shown||!S.timer)return;
+ TICK=setInterval(()=>{const left=S.timer*1000-(performance.now()-S.t0);const f=$("tbar"),n=$("tnum");
+  if(f)f.style.width=Math.max(0,100*left/(S.timer*1000))+"%";if(n)n.textContent=Math.max(0,Math.ceil(left/1000))+" s";
+  if(left<=0){clearInterval(TICK);answer(null);render()}},100)}
+const $=id=>document.getElementById(id);
+function header(){const t=el("div",null,"top");t.append(el("span",S.v==="home"?"":(S.name||"Joueur")+(S.team?" · "+S.team:""),"soft"),btn("Corrigé",()=>{if(S.v!=="key")S.back=S.v;S.v="key"}));return t}
+function render(){
+ clearInterval(TICK);app.replaceChildren();
+ if(S.v==="home"){
+  app.append(header(),el("h1","Quizzy"),el("p",S.role==="play"?"Rejoins la session de ton formateur : saisis ton prénom et le code, ou scanne le QR code.":(PACK?PACK.titre+" · "+Q.length+" questions · "+Object.keys(PARTS).length+" partie"+(Object.keys(PARTS).length>1?"s":""):"Aucun pack chargé : importe un pack de questions pour commencer.")));
+  app.append(row(...[["play","Je joue avec un code"],["solo","Je m'entraîne seul"],["host","J'anime la session"]].map(([k,t])=>btn(t,()=>{S.role=k;S.err=""},S.role===k?"on":""))));
+  if(S.role==="play"){
+   app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),field("Nom de ton équipe (facultatif)","team","Ex. Les Négociateurs",24),field("Code de session donné par ton formateur","codeIn","Ex. 10.123.20.0.k4x9",30));
+   const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur.":"."):"Sans code, tu joues avec les réglages par défaut.","soft"));
+  }else if(S.role==="solo"){app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),packBox());if(PACK)app.append(cfgUI())}
+  else{
+   app.append(packBox());
+   if(PACK){app.append(cfgUI());
+   const b=el("div",null,"box");b.append(el("h2","Code de session"),el("p","Communique ce code aux élèves (ou fais scanner le QR code). Quand ils sont tous connectés, clique sur « Lancer pour tous » : la partie démarre en même temps chez tout le monde."));
+   b.append(el("div",codeOf(S.cfg),"code"),row(btn("Nouveau code",()=>S.cfg.seed=Math.random().toString(36).slice(2,6)),btn(HOSTGO?"Session lancée ✓":"Lancer pour tous",launch,HOSTGO?"on":"main")));
+   b.append(el("p","Le code contient le nombre de questions, les parties, le chrono et l'option de points négatifs : tous les élèves jouent les mêmes questions, dans le même ordre.","soft"));
+   app.append(b,qrBox());
+   const bd=el("div",null,"box");bd.append(el("h2","Classement en direct"),el("p",null,"soft rstate"),el("div",null,"board"));app.append(bd)}}
+  if(S.err)app.append(el("p",S.err));
+  if(S.role==="solo")app.append(row(btn("Commencer",startGame,"main")));
+  if(S.role==="play")app.append(row(btn("Rejoindre la session",joinSession,"main")));
+  ensureRoom(roomNameNow());pub();
+ }else if(S.v==="wait"){
+  const c=curCfg();
+  app.append(header(),el("h1","Session en attente"),el("div",S.codeIn.trim(),"code"),
+   el("p",c.n+" questions · chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?" · −50 pts par erreur":""),"soft"),
+   el("p","En attendant que le formateur lance la session, la partie démarre toute seule pour tout le monde.","mine"));
+  const bd=el("div",null,"box");bd.append(el("h2","Joueurs connectés"),el("p",null,"soft rstate"),el("div",null,"board"));app.append(bd);
+  app.append(row(btn("Quitter",()=>{S.v="home";S.back="home"})));
+  ensureRoom(roomNameNow());pub();drawBoards();
+ }else if(S.v==="q"){
+  const qi=S.order[S.i],[pt,q,o,good,why]=Q[qi],p=S.perm[qi];
+  app.append(header(),el("p","Question "+(S.i+1)+" sur "+S.n+" · "+PARTS[pt]+" · "+S.score+" pts"+(S.streak>1?" · série de "+S.streak:""),"soft"));
+  if(S.role!=="solo")app.append(el("div",null,"mini"));
+  if(S.timer&&!S.shown){const t=el("div",null,"timer"),i=el("i");i.id="tbar";i.style.width=Math.max(0,100*(S.timer*1000-(performance.now()-S.t0))/(S.timer*1000))+"%";t.append(i);const n=el("span",S.timer+" s","soft");n.id="tnum";app.append(t,n)}
+  app.append(el("h2",q));
+  const g=el("div",null,"opts");
+  p.forEach((orig,k)=>{const gone=S.hidden.includes(k);const b=btn("",()=>answer(orig),"opt"+(gone?" gone":""));b.append(el("b",L[k]),el("span",o[orig]));
+   if(S.shown){if(orig===good){b.classList.add("good");b.append(el("span","✓"))}else if(orig===S.pick)b.classList.add("bad")}
+   b.disabled=S.shown||gone;g.append(b)});
+  app.append(g);
+  if(!S.shown&&p.length>2){const jb=btn("Joker 50/50 ("+S.jok+" restant"+(S.jok>1?"s":"")+")",joker);jb.disabled=S.jok<=0||S.hidden.length>0;app.append(row(jb),el("p","Le joker retire des mauvaises réponses.","soft"))}
+  if(S.shown){const w=el("div");w.id="why";w.append(el("p",S.lastTxt,"mine"),el("p",why));app.append(w,row(btn(S.i<S.n-1?"Question suivante":"Voir mon résultat",next,"main")))}
+  drawBoards();startTimer();
+ }else if(S.v==="end"){
+  const ok=S.log.filter(l=>l.ok).length,acc=S.n?ok/S.n:0;
+  app.append(header(),el("h1","Terminé"),el("h2",title(acc)),el("p",S.score+" points · "+ok+" bonne"+(ok>1?"s":"")+" réponse"+(ok>1?"s":"")+" sur "+S.n));
+  const bs=[["Série de 5",S.maxStreak>=5],["Sans-faute",ok===S.n&&S.n>0],["Éclair : 3 bonnes réponses en moins de 5 s",S.flash>=3],["Retour en force : bonne réponse après 2 erreurs",S.comeback]];
+  const bw=el("div");bs.forEach(([t,v])=>bw.append(el("span",(v?"✓ ":"")+t,"badge"+(v?"":" no"))));app.append(bw);
+  const miss=S.log.filter(l=>!l.ok);if(miss.length)app.append(el("p","À revoir : "+miss.map(l=>"question sur « "+Q[l.qi][1].slice(0,60)+(Q[l.qi][1].length>60?"…":"")+" »").slice(0,5).join(" ; ")+(miss.length>5?" …":"")+"","soft"));
+  if(S.role!=="solo"){const bd=el("div",null,"box");bd.append(el("h2","Classement en direct"),el("p",null,"soft rstate"),el("div",null,"board"));app.append(bd)}
+  app.append(row(btn("Rejouer",startGame,"main"),btn("Accueil",()=>S.v="home")));drawBoards();
+ }else{
+  app.append(el("h1","Corrigé"));
+  const idx=S.back==="q"?S.log.map(l=>l.qi):S.back==="end"?S.order:Q.map((q,i)=>i);
+  if(S.back==="q")app.append(el("p","Pendant la partie, le corrigé montre les questions déjà répondues. Tout le corrigé est accessible à la fin.","soft"));
+  if(!idx.length)app.append(el("p","Aucune question répondue pour l'instant."));
+  const ol=el("ol","","key");
+  idx.forEach(i=>{const [pt,q,o,good,why,src]=Q[i];const li=el("li");li.append(el("div",q),el("div","Bonne réponse : "+o[good],"mine"),el("div",why,"soft"));if(src)li.append(el("div","Source : "+src,"soft"));
+   const lg=S.log.find(l=>l.qi===i);if(lg)li.append(el("div",lg.ok?"Ta réponse : correcte.":"Ta réponse : "+(lg.pick==null?"temps écoulé":o[lg.pick]),"soft"));ol.append(li)});
+  app.append(ol,row(btn("Retour",()=>S.v=S.back,"main")));
+ }
+}
+loadLib();
+try{S.name=(localStorage.getItem("e4-name")||"").slice(0,24);S.team=(localStorage.getItem("e4-team")||"").slice(0,24)}catch(e){}
+try{const c=new URLSearchParams(location.search).get("c");if(c&&parseCode(c)){S.codeIn=c;S.role="play"}}catch(e){}
+render();
+</script>
+</body>
+</html>
