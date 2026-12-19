@@ -230,7 +230,7 @@ function render(){
   app.append(row(...[["play","Je joue avec un code"],["solo","Je m'entraîne seul"],["host","J'anime la session"]].map(([k,t])=>btn(t,()=>{S.role=k;S.err=""},S.role===k?"on":""))));
   if(S.role==="play"){
    app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),field("Nom de ton équipe (facultatif)","team","Ex. Les Négociateurs",24),field("Code de session donné par ton formateur","codeIn","Ex. 10.123.20.0.k4x9",30));
-   const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur.":"."):"Sans code, tu joues avec les réglages par défaut.","soft"));
+   const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur.":"."):"Saisis le code donné par ton formateur pour rejoindre la session.","soft"));
   }else if(S.role==="solo"){app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),packBox());if(PACK)app.append(cfgUI())}
   else{
    app.append(packBox());
