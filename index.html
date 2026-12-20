@@ -110,7 +110,7 @@ function curCfg(){if(S.role==="play"){return parseCode(S.codeIn)||{n:10,parts:[1
 const SB_URL="https://yiuloyqlrvbptvgkuizl.supabase.co",SB_KEY="sb_publishable_3ZSKqale1-ekl-KDZUs6DQ_Y521ftcV";
 let SB=null;try{SB=window.supabase.createClient(SB_URL,SB_KEY,{realtime:{params:{eventsPerSecond:10}}})}catch(e){}
 const UID=Math.random().toString(36).slice(2,10);
-let CH=null,HOSTGO=false,RECVGO=false,pubT=null,NEEDT=null;
+let LASTERR="",CH=null,HOSTGO=false,RECVGO=false,pubT=null,NEEDT=null;
 function roomNameNow(){if(S.role==="solo")return null;if(S.role==="host")return "s-"+codeOf(S.cfg);
  if(S.v==="home")return null;const c=parseCode(S.codeIn);return c?"s-"+codeOf(c):null}
 function ensureRoom(name){
@@ -118,7 +118,11 @@ function ensureRoom(name){
  ROOMNAME=name;PEERS=[];HOSTGO=false;RECVGO=false;clearTimeout(pubT);clearInterval(NEEDT);if(S.role==="play")clearPack();
  if(CH){const o=CH;CH=null;try{SB.removeChannel(o)}catch(e){}}
  if(!name){RSTATE="idle";drawBoards();return}
- if(!SB){RSTATE="off";drawBoards();return}
+ connect(name,0)}
+function connect(name,tries){
+ if(ROOMNAME!==name)return;
+ if(CH){const o=CH;CH=null;try{SB.removeChannel(o)}catch(e){}}
+ if(!SB){RSTATE="off";LASTERR="bibliothèque temps réel non chargée";drawBoards();return}
  RSTATE="connecting";drawBoards();
  const ch=SB.channel("quiz:"+name,{config:{presence:{key:UID},broadcast:{self:false}}});CH=ch;
  ch.on("presence",{event:"sync"},()=>{if(CH!==ch)return;const st=ch.presenceState();PEERS=[];
@@ -126,9 +130,10 @@ function ensureRoom(name){
    checkGo();drawBoards()})
   .on("broadcast",{event:"go"},m=>{if(CH!==ch||S.role!=="play")return;const pk=cleanPack(m&&m.payload&&m.payload.pack);if(pk){applyPack(pk);RECVGO=true;checkGo()}})
   .on("broadcast",{event:"need"},()=>{if(CH===ch&&S.role==="host"&&HOSTGO)sendGo()})
-  .subscribe(st=>{if(CH!==ch)return;
-   if(st==="SUBSCRIBED"){RSTATE="on";track();drawBoards();const ask=()=>{if(CH===ch&&S.role==="play"&&!RECVGO&&S.v==="wait")try{ch.send({type:"broadcast",event:"need",payload:{}})}catch(e){}};ask();clearInterval(NEEDT);NEEDT=setInterval(ask,2000)}
-   else if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED"){RSTATE="off";drawBoards()}})}
+  .subscribe((st,err)=>{if(CH!==ch)return;
+   if(st==="SUBSCRIBED"){RSTATE="on";LASTERR="";track();drawBoards();const ask=()=>{if(CH===ch&&S.role==="play"&&!RECVGO&&S.v==="wait")try{ch.send({type:"broadcast",event:"need",payload:{}})}catch(e){}};ask();clearInterval(NEEDT);NEEDT=setInterval(ask,2000)}
+   else if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED"){RSTATE="off";LASTERR=st+(err&&err.message?" : "+err.message:"");drawBoards();
+    const d=Math.min(15000,2000*(tries+1));setTimeout(()=>{if(CH===ch&&RSTATE==="off")connect(name,tries+1)},d)}})}
 function checkGo(){if(S.v!=="wait"||S.role!=="play")return;
  if(RECVGO&&Q.length){startGame();render()}}
 function pub(){clearTimeout(pubT);pubT=setTimeout(track,250)}
@@ -149,7 +154,7 @@ function players(){return PEERS.filter(p=>p.x.role==="p").map(p=>{const x=p.x;
 function ordinal(i){return i===0?"1er":(i+1)+"e"}
 function fillState(e){e.textContent=RSTATE==="on"?"Classement en direct : connecté ("+players().length+" joueur"+(players().length>1?"s":"")+")":
  RSTATE==="connecting"?"Classement en direct : connexion…":
- RSTATE==="off"?"Classement en direct indisponible : connexion impossible. Ton score reste affiché sur ton écran.":""}
+ RSTATE==="off"?"Classement en direct indisponible : connexion impossible, nouvelle tentative en cours. Ton score reste affiché sur ton écran."+(LASTERR?" ("+LASTERR+")":""):""}
 function fillMini(e){const ps=players();if(RSTATE!=="on"||!ps.length){e.textContent="Classement local : "+S.score+" pts";return}
  const k=ps.findIndex(p=>p.me);e.textContent=k<0?"Classement : "+ps.length+" joueurs":"Classement : "+ordinal(k)+" sur "+ps.length+" · "+S.score+" pts"}
 function fillBoard(c){c.replaceChildren();
