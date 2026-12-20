@@ -88,7 +88,7 @@ function importText(t){let d;
  S.err="";S.msg="Pack chargé : "+p.titre+" ("+p.questions.length+" questions).";S.packTxt=""}
 const L="ABCD";
 const base={v:"home",back:"home",role:"play",name:"",team:"",codeIn:"",err:"",shufA:true,
- cfg:{n:10,parts:[1,2,3],timer:20,neg:false,seed:Math.random().toString(36).slice(2,6)},
+ cfg:{n:10,parts:[1,2,3],timer:20,neg:false,mix:false,seed:Math.random().toString(36).slice(2,6)},
  order:[],perm:[],n:0,i:0,pick:null,shown:false,score:0,streak:0,maxStreak:0,log:[],jok:2,hidden:[],t0:0,timer:20,neg:false,flash:0,comeback:false,lastGain:0,lastTxt:""};
 let S=JSON.parse(JSON.stringify(base));
 let TICK=null,ROOM=null,ROOMNAME=null,CURR=null,UNSUB=null,PEERS=[],RSTATE="idle";
@@ -100,11 +100,11 @@ function hash(s){let h=1779033703^s.length;for(let i=0;i<s.length;i++){h=Math.im
 function rng(seed){let a=hash(seed);return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function shuf(a,r){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function poolOf(parts){return Q.map((q,i)=>i).filter(i=>parts.includes(Q[i][0]))}
-function codeOf(c){return [c.n,c.parts.join(""),c.timer,c.neg?1:0,c.seed].join(".")}
+function codeOf(c){return [c.n,c.parts.join(""),c.timer,c.neg?1:0,c.seed].concat(c.mix?["m"]:[]).join(".")}
 function parseCode(s){const p=String(s||"").trim().toLowerCase().split(".");if(p.length!==5)return null;
- const n=+p[0],parts=p[1].split("").map(Number),timer=+p[2],neg=p[3]==="1",seed=p[4];
+ const n=+p[0],parts=p[1].split("").map(Number),timer=+p[2],neg=p[3]==="1",seed=p[4],mix=p[5]==="m";
  if(!(n>=1&&n<=60)||!parts.length||parts.some(x=>!(x>=1&&x<=9))||![0,15,20,30].includes(timer)||!/^[a-z0-9]{2,8}$/.test(seed))return null;
- return{n,parts:[...new Set(parts)].sort(),timer,neg,seed}}
+ return{n,parts:[...new Set(parts)].sort(),timer,neg,mix,seed}}
 function curCfg(){if(S.role==="play"){return parseCode(S.codeIn)||{n:10,parts:[1,2,3],timer:20,neg:false,seed:"libre"}}return S.cfg}
 // ---- salle en direct (Supabase Realtime : Presence + Broadcast, aucune table, rien n'est stocké) ----
 const SB_URL="https://yiuloyqlrvbptvgkuizl.supabase.co",SB_KEY="sb_publishable_3ZSKqale1-ekl-KDZUs6DQ_Y521ftcV";
@@ -184,6 +184,8 @@ function cfgUI(){const w=el("div",null,"box");w.append(el("h2","Réglages de la 
  w.append(el("p","Chrono par question"));
  w.append(row(...[[0,"Sans chrono"],[15,"15 s"],[20,"20 s"],[30,"30 s"]].map(([v,t])=>btn(t,()=>S.cfg.timer=v,S.cfg.timer===v?"on":""))));
  w.append(row(btn((S.cfg.neg?"Activé : ":"Désactivé : ")+"−50 points par mauvaise réponse",()=>S.cfg.neg=!S.cfg.neg,S.cfg.neg?"on":"")));
+w.append(row(btn((S.cfg.mix?"Activé : ":"Désactivé : ")+"ordre des questions mélangé pour chaque joueur",()=>S.cfg.mix=!S.cfg.mix,S.cfg.mix?"on":"")));
+ w.append(el("p",S.cfg.mix?"Tous les joueurs ont les mêmes questions, mais chacun les reçoit dans un ordre différent.":"Tous les joueurs ont les mêmes questions, dans le même ordre.","soft"));
  return w}
 function qrBox(){const url=location.href.split(/[?#]/)[0]+"?c="+encodeURIComponent(codeOf(S.cfg));const b=el("div",null,"box qr");b.append(el("h3","QR code d'accès"));const holder=el("div");
  try{const q=qrcode(0,"M");q.addData(url);q.make();const im=document.createElement("img");im.alt="QR code d'accès au quiz";im.src=q.createDataURL(6,4);holder.append(im)}catch(e){holder.append(el("p","QR code indisponible.","soft"))}
@@ -206,7 +208,7 @@ function startGame(){
  if(!Q.length){S.err="Charge d'abord un pack de questions.";return}
  if(S.role==="play"&&S.codeIn.trim()&&!parseCode(S.codeIn)){S.err="Code invalide. Vérifie les points et les chiffres.";return}
  const c=curCfg();const r=rng(c.seed);let pl=poolOf(c.parts);if(!pl.length)pl=poolOf(Object.keys(PARTS).map(Number));const pool=shuf(pl,r);
- S.order=pool.slice(0,Math.min(c.n,pool.length));S.n=S.order.length;
+ S.order=pool.slice(0,Math.min(c.n,pool.length));if(c.mix)S.order=shuf(S.order,Math.random);S.n=S.order.length;
  S.perm=Q.map(q=>{const id=q[2].map((_,i)=>i);return S.shufA?shuf(id,Math.random):id});
  Object.assign(S,{v:"q",back:"q",i:0,pick:null,shown:false,score:0,streak:0,maxStreak:0,log:[],jok:2,hidden:[],timer:c.timer,neg:c.neg,flash:0,comeback:false,lastTxt:"",t0:performance.now(),err:""});
  pub()}
@@ -235,7 +237,7 @@ function render(){
   app.append(row(...[["play","Je joue avec un code"],["solo","Je m'entraîne seul"],["host","J'anime la session"]].map(([k,t])=>btn(t,()=>{S.role=k;S.err=""},S.role===k?"on":""))));
   if(S.role==="play"){
    app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),field("Nom de ton équipe (facultatif)","team","Ex. Les Négociateurs",24),field("Code de session donné par ton formateur","codeIn","Ex. 10.123.20.0.k4x9",30));
-   const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur.":"."):"Saisis le code donné par ton formateur pour rejoindre la session.","soft"));
+   const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur":"")+(c.mix?", ordre mélangé.":"."):"Saisis le code donné par ton formateur pour rejoindre la session.","soft"));
   }else if(S.role==="solo"){app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),packBox());if(PACK)app.append(cfgUI())}
   else{
    app.append(packBox());
@@ -252,7 +254,7 @@ function render(){
  }else if(S.v==="wait"){
   const c=curCfg();
   app.append(header(),el("h1","Session en attente"),el("div",S.codeIn.trim(),"code"),
-   el("p",c.n+" questions · chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?" · −50 pts par erreur":""),"soft"),
+   el("p",c.n+" questions · chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?" · −50 pts par erreur":"")+(c.mix?" · ordre des questions mélangé":""),"soft"),
    el("p","En attendant que le formateur lance la session, la partie démarre toute seule pour tout le monde.","mine"));
   const bd=el("div",null,"box");bd.append(el("h2","Joueurs connectés"),el("p",null,"soft rstate"),el("div",null,"board"));app.append(bd);
   app.append(row(btn("Quitter",()=>{S.v="home";S.back="home"})));
