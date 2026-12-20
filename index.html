@@ -101,7 +101,7 @@ function rng(seed){let a=hash(seed);return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.
 function shuf(a,r){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function poolOf(parts){return Q.map((q,i)=>i).filter(i=>parts.includes(Q[i][0]))}
 function codeOf(c){return [c.n,c.parts.join(""),c.timer,c.neg?1:0,c.seed].concat(c.mix?["m"]:[]).join(".")}
-function parseCode(s){const p=String(s||"").trim().toLowerCase().split(".");if(p.length!==5)return null;
+function parseCode(s){const p=String(s||"").trim().toLowerCase().split(".");if(p.length!==5&&!(p.length===6&&p[5]==="m"))return null;
  const n=+p[0],parts=p[1].split("").map(Number),timer=+p[2],neg=p[3]==="1",seed=p[4],mix=p[5]==="m";
  if(!(n>=1&&n<=60)||!parts.length||parts.some(x=>!(x>=1&&x<=9))||![0,15,20,30].includes(timer)||!/^[a-z0-9]{2,8}$/.test(seed))return null;
  return{n,parts:[...new Set(parts)].sort(),timer,neg,mix,seed}}
