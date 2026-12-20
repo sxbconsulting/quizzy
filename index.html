@@ -42,13 +42,13 @@ label{display:block;margin-top:12px;font-weight:600}
 .timer i{display:block;height:100%;background:var(--ink)}
 .code{font:700 1.6rem/1.2 ui-monospace,monospace;border:3px double var(--ink);border-radius:10px;padding:10px 14px;display:inline-block;margin:6px 0;word-break:break-all}
 .qr img{width:220px;height:220px;image-rendering:pixelated;display:block;margin:8px 0}
-.board ol{list-style:none;margin:8px 0 0;padding:0}
-.board li{display:grid;grid-template-columns:3.2rem 1fr auto;gap:8px;align-items:center;border:2px solid var(--ink);border-radius:10px;padding:6px 10px;margin:6px 0}
-.board li.me{border-width:4px}
-.board li.top3{border-style:double;border-width:4px}
-.board .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.board .track{grid-column:1/-1;height:8px;border:1px solid var(--ink);border-radius:4px;overflow:hidden}
-.board .fill{height:100%;background:var(--ink)}
+.board ol,.hb ol{list-style:none;margin:8px 0 0;padding:0}
+.board li,.hb li{display:grid;grid-template-columns:3.2rem 1fr auto;gap:8px;align-items:center;border:2px solid var(--ink);border-radius:10px;padding:6px 10px;margin:6px 0}
+.board li.me,.hb li.me{border-width:4px}
+.board li.top3,.hb li.top3{border-style:double;border-width:4px}
+.board .nm,.hb .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board .track,.hb .track{grid-column:1/-1;height:8px;border:1px solid var(--ink);border-radius:4px;overflow:hidden}
+.board .fill,.hb .fill{height:100%;background:var(--ink)}
 .mini{border:2px dashed var(--ink);border-radius:10px;padding:6px 10px;margin:8px 0;font-size:.95rem}
 .badge{display:inline-block;border:2px solid var(--ink);border-radius:20px;padding:2px 12px;margin:4px 6px 4px 0}
 .badge.no{border-style:dashed;color:var(--soft)}
@@ -115,7 +115,7 @@ function roomNameNow(){if(S.role==="solo")return null;if(S.role==="host")return 
  if(S.v==="home")return null;const c=parseCode(S.codeIn);return c?"s-"+codeOf(c):null}
 function ensureRoom(name){
  if(ROOMNAME===name)return;
- ROOMNAME=name;PEERS=[];HOSTGO=false;RECVGO=false;clearTimeout(pubT);clearInterval(NEEDT);if(S.role==="play")clearPack();
+ ROOMNAME=name;PEERS=[];HOSTGO=false;HID=null;RECVGO=false;clearTimeout(pubT);clearInterval(NEEDT);if(S.role==="play")clearPack();
  if(CH){const o=CH;CH=null;try{SB.removeChannel(o)}catch(e){}}
  if(!name){RSTATE="idle";drawBoards();return}
  connect(name,0)}
@@ -126,8 +126,8 @@ function connect(name,tries){
  RSTATE="connecting";drawBoards();
  const ch=SB.channel("quiz:"+name,{config:{presence:{key:UID},broadcast:{self:false}}});CH=ch;
  ch.on("presence",{event:"sync"},()=>{if(CH!==ch)return;const st=ch.presenceState();PEERS=[];
-   for(const k in st){const a=st[k];const x=a[a.length-1];if(x&&typeof x==="object")PEERS.push({me:k===UID,x})}
-   checkGo();drawBoards()})
+   for(const k in st){const a=st[k];const x=a[a.length-1];if(x&&typeof x==="object")PEERS.push({me:k===UID,k,x})}
+   if(S.role==="host")recordSession();checkGo();drawBoards()})
   .on("broadcast",{event:"go"},m=>{if(CH!==ch||S.role!=="play")return;const pk=cleanPack(m&&m.payload&&m.payload.pack);if(pk){applyPack(pk);RECVGO=true;checkGo()}})
   .on("broadcast",{event:"need"},()=>{if(CH===ch&&S.role==="host"&&HOSTGO)sendGo()})
   .subscribe((st,err)=>{if(CH!==ch)return;
@@ -141,10 +141,24 @@ function track(){if(!CH||RSTATE!=="on")return;try{
  const p=S.role==="host"?{role:"h",go:HOSTGO?1:0}:{role:"p",nm:(S.name.trim()||"Anonyme").slice(0,24),tm:S.team.trim().slice(0,24),sc:S.score|0,
   qi:S.v==="q"?S.i+(S.shown?1:0):(S.v==="end"?S.n:0),n:S.v==="q"||S.v==="end"?S.n:curCfg().n,st:S.streak|0,dn:S.v==="end"?1:0};
  CH.track(p).catch(()=>{})}catch(e){}}
+// ---- historique des sessions (stocké uniquement dans ce navigateur, côté animateur) ----
+let HID=null;
+function histLoad(){try{const h=JSON.parse(localStorage.getItem("qlive-hist")||"[]");return Array.isArray(h)?h:[]}catch(e){return[]}}
+function histSave(h){try{localStorage.setItem("qlive-hist",JSON.stringify(h.slice(0,40)))}catch(e){}}
+function recordSession(){if(!HID||S.role!=="host")return;const ps=PEERS.filter(p=>p.x.role==="p");if(!ps.length)return;
+ const h=histLoad();let e=h.find(x=>x.id===HID);
+ if(!e){e={id:HID,t:HID,code:codeOf(S.cfg),titre:PACK?PACK.titre:"",n:S.cfg.n,players:{}};h.unshift(e)}
+ ps.forEach(p=>{const x=p.x;e.players[p.k]={nm:String(x.nm||"Anonyme").slice(0,24),tm:String(x.tm||"").slice(0,24),sc:Number(x.sc)||0,qi:Number(x.qi)||0,n:Number(x.n)||0,dn:x.dn?1:0}});
+ histSave(h)}
+function fmtDate(t){const d=new Date(t);return d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})+" à "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
+function csvOf(e){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+ const rows=Object.values(e.players).sort((a,b)=>b.sc-a.sc);
+ return "\ufeffRang;Nom;Équipe;Points;Questions répondues;Total;Terminé\n"+rows.map((p,i)=>[i+1,q(p.nm),q(p.tm),p.sc,p.qi,p.n,p.dn?"oui":"non"].join(";")).join("\n")}
+function downloadCsv(e){const b=new Blob([csvOf(e)],{type:"text/csv;charset=utf-8"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="quizzy-"+new Date(e.t).toISOString().slice(0,16).replace(/[:T]/g,"-")+".csv";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function sendGo(){try{CH.send({type:"broadcast",event:"go",payload:{pack:PACK}})}catch(e){}}
 function launch(){if(!PACK){S.err="Charge d'abord un pack de questions.";return}
  if(!CH||RSTATE!=="on"){S.err="Connexion au direct en cours. Réessaie dans un instant.";return}
- S.err="";HOSTGO=true;sendGo();track()}
+ S.err="";HOSTGO=true;HID=Date.now();sendGo();track();recordSession()}
 function joinSession(){if(!parseCode(S.codeIn)){S.err="Entre le code de session donné par ton formateur (ex. 10.123.20.0.k4x9).";return}
  S.err="";S.v="wait";S.back="wait"}
 function players(){return PEERS.filter(p=>p.x.role==="p").map(p=>{const x=p.x;
@@ -235,6 +249,7 @@ function render(){
  if(S.v==="home"){
   app.append(header(),el("h1","Quizzy"),el("p",S.role==="play"?"Rejoins la session de ton formateur : saisis ton prénom et le code, ou scanne le QR code.":(PACK?PACK.titre+" · "+Q.length+" questions · "+Object.keys(PARTS).length+" partie"+(Object.keys(PARTS).length>1?"s":""):"Aucun pack chargé : importe un pack de questions pour commencer.")));
   app.append(row(...[["play","Je joue avec un code"],["solo","Je m'entraîne seul"],["host","J'anime la session"]].map(([k,t])=>btn(t,()=>{S.role=k;S.err=""},S.role===k?"on":""))));
+  if(S.role==="host"){const nh=histLoad().length;app.append(row(btn("Historique des sessions"+(nh?" ("+nh+")":""),()=>{S.v="hist";S.hid=null})))}
   if(S.role==="play"){
    app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),field("Nom de ton équipe (facultatif)","team","Ex. Les Négociateurs",24),field("Code de session donné par ton formateur","codeIn","Ex. 10.123.20.0.k4x9",30));
    const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur":"")+(c.mix?", ordre mélangé.":"."):"Saisis le code donné par ton formateur pour rejoindre la session.","soft"));
@@ -281,6 +296,22 @@ function render(){
   const miss=S.log.filter(l=>!l.ok);if(miss.length)app.append(el("p","À revoir : "+miss.map(l=>"question sur « "+Q[l.qi][1].slice(0,60)+(Q[l.qi][1].length>60?"…":"")+" »").slice(0,5).join(" ; ")+(miss.length>5?" …":"")+"","soft"));
   if(S.role!=="solo"){const bd=el("div",null,"box");bd.append(el("h2","Classement en direct"),el("p",null,"soft rstate"),el("div",null,"board"));app.append(bd)}
   app.append(row(btn("Rejouer",startGame,"main"),btn("Accueil",()=>S.v="home")));drawBoards();
+ }else if(S.v==="hist"){
+  const h=histLoad();const e=S.hid?h.find(x=>x.id===S.hid):null;
+  if(!e){app.append(el("h1","Historique des sessions"),el("p","Les résultats sont enregistrés uniquement dans ce navigateur (aucun serveur). Ils restent consultables tant que tu n'effaces pas les données du navigateur.","soft"));
+   if(!h.length)app.append(el("p","Aucune session enregistrée pour l'instant. Elles apparaissent ici après un « Lancer pour tous » avec au moins un joueur."));
+   h.forEach(x=>{const ps=Object.values(x.players);const b=el("div",null,"box");b.append(el("h3",fmtDate(x.t)),el("p",(x.titre||"Pack")+" · "+x.n+" questions · "+ps.length+" joueur"+(ps.length>1?"s":"")+(ps.length?" · 1er : "+ps.slice().sort((a,c)=>c.sc-a.sc)[0].nm:""),"soft"),
+    row(btn("Voir le classement",()=>S.hid=x.id,"main"),btn("Supprimer",()=>{if(confirm("Supprimer cette session de l'historique ?"))histSave(histLoad().filter(y=>y.id!==x.id))})));app.append(b)});
+   app.append(row(btn("Retour",()=>{S.v="home";S.back="home"})))}
+  else{const ps=Object.values(e.players).sort((a,b)=>b.sc-a.sc||b.qi-a.qi||a.nm.localeCompare(b.nm));const max=Math.max(1,...ps.map(p=>p.sc));
+   app.append(el("h1","Résultats"),el("p",fmtDate(e.t)+" · "+(e.titre||"Pack")+" · "+e.n+" questions · code "+e.code,"soft"));
+   const bd=el("div",null,"box hb");bd.append(el("h3","Classement individuel"));const ol=el("ol");
+   ps.forEach((p,k)=>{const li=el("li",null,k<3&&p.sc>0?"top3":"");li.append(el("b",ordinal(k)),el("span",p.nm+(p.tm?" · "+p.tm:""),"nm"),el("span",p.sc+" pts · "+(p.dn?"terminé":p.qi+"/"+(p.n||"?"))));
+    const t=el("div",null,"track"),f=el("div",null,"fill");f.style.width=Math.max(0,Math.round(100*p.sc/max))+"%";t.append(f);li.append(t);ol.append(li)});bd.append(ol);
+   const g={};ps.filter(p=>p.tm).forEach(p=>{(g[p.tm]=g[p.tm]||[]).push(p)});
+   const ts=Object.entries(g).map(([n,a])=>({n,k:a.length,avg:Math.round(a.reduce((s,p)=>s+p.sc,0)/a.length)})).sort((a,b)=>b.avg-a.avg);
+   if(ts.length){bd.append(el("h3","Classement des équipes (moyenne par joueur)"));const o2=el("ol");ts.forEach((t,k)=>{const li=el("li",null,k===0?"top3":"");li.append(el("b",ordinal(k)),el("span",t.n+" · "+t.k+" joueur"+(t.k>1?"s":""),"nm"),el("span",t.avg+" pts"));o2.append(li)});bd.append(o2)}
+   app.append(bd,row(btn("Exporter en CSV",()=>downloadCsv(e),"main"),btn("Retour à la liste",()=>S.hid=null)))}
  }else{
   app.append(el("h1","Corrigé"));
   const idx=S.back==="q"?S.log.map(l=>l.qi):S.back==="end"?S.order:Q.map((q,i)=>i);
