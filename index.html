@@ -91,7 +91,7 @@ const base={v:"home",back:"home",role:"play",name:"",team:"",codeIn:"",err:"",sh
  cfg:{n:10,parts:[1,2,3],timer:20,neg:false,mix:false,seed:Math.random().toString(36).slice(2,6)},
  order:[],perm:[],n:0,i:0,pick:null,shown:false,score:0,streak:0,maxStreak:0,log:[],jok:2,hidden:[],t0:0,timer:20,neg:false,flash:0,comeback:false,lastGain:0,lastTxt:""};
 let S=JSON.parse(JSON.stringify(base));
-let TICK=null,ROOM=null,ROOMNAME=null,CURR=null,UNSUB=null,PEERS=[],RSTATE="idle";
+let TICK=null,ROOMNAME=null,RSTATE="idle";
 const app=document.getElementById("app");
 function el(t,txt,cls){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(txt,fn,cls){const b=el("button",txt,cls);b.type="button";b.onclick=()=>{fn();render()};return b}
@@ -106,67 +106,94 @@ function parseCode(s){const p=String(s||"").trim().toLowerCase().split(".");if(p
  if(!(n>=1&&n<=60)||!parts.length||parts.some(x=>!(x>=1&&x<=9))||![0,15,20,30].includes(timer)||!/^[a-z0-9]{2,8}$/.test(seed))return null;
  return{n,parts:[...new Set(parts)].sort(),timer,neg,mix,seed}}
 function curCfg(){if(S.role==="play"){return parseCode(S.codeIn)||{n:10,parts:[1,2,3],timer:20,neg:false,seed:"libre"}}return S.cfg}
-// ---- salle en direct (Supabase Realtime : Presence + Broadcast, aucune table, rien n'est stocké) ----
+// ---- salle en direct (Supabase Realtime, Broadcast uniquement, aucune table, rien n'est stocké) ----
+// Les élèves envoient leur état sur un canal « :up » qu'ils n'écoutent pas (envoi HTTP) : seul l'animateur le reçoit.
+// L'animateur rediffuse le classement à tous toutes les 2 s. Peu de messages : tient sous les quotas de l'offre gratuite.
 const SB_URL="https://yiuloyqlrvbptvgkuizl.supabase.co",SB_KEY="sb_publishable_3ZSKqale1-ekl-KDZUs6DQ_Y521ftcV";
 let SB=null;try{SB=window.supabase.createClient(SB_URL,SB_KEY,{realtime:{params:{eventsPerSecond:10}}})}catch(e){}
 const UID=Math.random().toString(36).slice(2,10);
-let LASTERR="",CH=null,HOSTGO=false,RECVGO=false,pubT=null,NEEDT=null;
+let LASTERR="",CH=null,UP=null,HOSTGO=false,RECVGO=false,pubT=null,HBT=null,BRT=null,LASTPUB=0,LASTGO=0,LASTNEED=0,PL={},BOARD=null,BDIRTY=true;
+const clip=(v,m)=>String(v==null?"":v).slice(0,m),num=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||0));
 function roomNameNow(){if(S.role==="solo")return null;if(S.role==="host")return "s-"+codeOf(S.cfg);
  if(S.v==="home")return null;const c=parseCode(S.codeIn);return c?"s-"+codeOf(c):null}
+function stopTimers(){clearTimeout(pubT);clearInterval(HBT);clearInterval(BRT)}
+function closeChans(){const a=[CH,UP];CH=null;UP=null;for(const c of a)if(c)try{SB.removeChannel(c)}catch(e){}}
 function ensureRoom(name){
  if(ROOMNAME===name)return;
- ROOMNAME=name;PEERS=[];HOSTGO=false;HID=null;RECVGO=false;clearTimeout(pubT);clearInterval(NEEDT);if(S.role==="play")clearPack();
- if(CH){const o=CH;CH=null;try{SB.removeChannel(o)}catch(e){}}
+ ROOMNAME=name;PL={};BOARD=null;HOSTGO=false;HID=null;RECVGO=false;stopTimers();if(S.role==="play")clearPack();
+ closeChans();
  if(!name){RSTATE="idle";drawBoards();return}
  connect(name,0)}
 function connect(name,tries){
  if(ROOMNAME!==name)return;
- if(CH){const o=CH;CH=null;try{SB.removeChannel(o)}catch(e){}}
+ stopTimers();closeChans();
  if(!SB){RSTATE="off";LASTERR="bibliothèque temps réel non chargée";drawBoards();return}
  RSTATE="connecting";drawBoards();
- const ch=SB.channel("quiz:"+name,{config:{presence:{key:UID},broadcast:{self:false}}});CH=ch;
- ch.on("presence",{event:"sync"},()=>{if(CH!==ch)return;const st=ch.presenceState();PEERS=[];
-   for(const k in st){const a=st[k];const x=a[a.length-1];if(x&&typeof x==="object")PEERS.push({me:k===UID,k,x})}
-   if(S.role==="host")recordSession();checkGo();drawBoards()})
-  .on("broadcast",{event:"go"},m=>{if(CH!==ch||S.role!=="play")return;const pk=cleanPack(m&&m.payload&&m.payload.pack);if(pk){applyPack(pk);RECVGO=true;checkGo()}})
-  .on("broadcast",{event:"need"},()=>{if(CH===ch&&S.role==="host"&&HOSTGO)sendGo()})
-  .subscribe((st,err)=>{if(CH!==ch)return;
-   if(st==="SUBSCRIBED"){RSTATE="on";LASTERR="";track();drawBoards();const ask=()=>{if(CH===ch&&S.role==="play"&&!RECVGO&&S.v==="wait")try{ch.send({type:"broadcast",event:"need",payload:{}})}catch(e){}};ask();clearInterval(NEEDT);NEEDT=setInterval(ask,2000)}
-   else if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED"){RSTATE="off";LASTERR=st+(err&&err.message?" : "+err.message:"");drawBoards();
-    const d=Math.min(15000,2000*(tries+1));setTimeout(()=>{if(CH===ch&&RSTATE==="off")connect(name,tries+1)},d)}})}
+ const host=S.role==="host";
+ const ch=SB.channel("quiz:"+name,{config:{broadcast:{self:false}}});
+ const up=SB.channel("quiz:"+name+"-up",{config:{broadcast:{self:false}}});CH=ch;UP=up;
+ const fail=(st,err)=>{if(CH!==ch)return;RSTATE="off";LASTERR=st+(err&&err.message?" : "+err.message:"");drawBoards();
+  const d=Math.min(15000,2000*(tries+1));setTimeout(()=>{if(CH===ch&&RSTATE==="off")connect(name,tries+1)},d)};
+ let need=host?2:1,got=0;
+ const ok=(st,err)=>{if(CH!==ch)return;
+  if(st==="SUBSCRIBED"){if(++got<need)return;RSTATE="on";LASTERR="";drawBoards();
+   if(host){BDIRTY=true;sendBoard();BRT=setInterval(sendBoard,2000)}
+   else{sendSt();HBT=setInterval(()=>{sendSt();askGo()},12000)}}
+  else if(st==="CHANNEL_ERROR"||st==="TIMED_OUT"||st==="CLOSED")fail(st,err)};
+ if(host){
+  up.on("broadcast",{event:"st"},m=>{if(UP!==up)return;const x=m&&m.payload;if(!x||typeof x.k!=="string")return;
+    const k=clip(x.k,12);const o=PL[k];
+    PL[k]={nm:clip(x.nm||"Anonyme",24),tm:clip(x.tm,24),sc:num(x.sc,-99999,99999),qi:num(x.qi,0,999),n:num(x.n,0,999),dn:x.dn?1:0,t:Date.now(),
+     seen:o?o.seen:0};BDIRTY=true;recordSession();drawBoards()})
+    .on("broadcast",{event:"need"},()=>{if(UP===up&&HOSTGO&&Date.now()-LASTGO>2000)sendGo()})
+    .subscribe((st,err)=>ok(st,err));
+ }else{
+  ch.on("broadcast",{event:"go"},m=>{if(CH!==ch||RECVGO)return;const pk=cleanPack(m&&m.payload&&m.payload.pack);if(pk){applyPack(pk);RECVGO=true;checkGo()}})
+    .on("broadcast",{event:"board"},m=>{if(CH!==ch)return;const b=m&&m.payload;if(!b||!Array.isArray(b.ps))return;
+     BOARD={go:b.go?1:0,ps:b.ps.slice(0,200).filter(Array.isArray).map(a=>({k:clip(a[0],12),nm:clip(a[1]||"Anonyme",24),tm:clip(a[2],24),sc:num(a[3],-99999,99999),qi:num(a[4],0,999),n:num(a[5],0,999),dn:a[6]?1:0})),t:Date.now()};
+     if(BOARD.go)askGo();drawBoards()})
+ }
+ ch.subscribe((st,err)=>ok(st,err))}
+function askGo(){if(S.role!=="play"||RECVGO||S.v!=="wait"||!UP||!BOARD||!BOARD.go)return;if(Date.now()-LASTNEED<2500)return;LASTNEED=Date.now();
+ try{UP.send({type:"broadcast",event:"need",payload:{}})}catch(e){}}
 function checkGo(){if(S.v!=="wait"||S.role!=="play")return;
  if(RECVGO&&Q.length){startGame();render()}}
-function pub(){clearTimeout(pubT);pubT=setTimeout(track,250)}
-function track(){if(!CH||RSTATE!=="on")return;try{
- const p=S.role==="host"?{role:"h",go:HOSTGO?1:0}:{role:"p",nm:(S.name.trim()||"Anonyme").slice(0,24),tm:S.team.trim().slice(0,24),sc:S.score|0,
-  qi:S.v==="q"?S.i+(S.shown?1:0):(S.v==="end"?S.n:0),n:S.v==="q"||S.v==="end"?S.n:curCfg().n,st:S.streak|0,dn:S.v==="end"?1:0};
- CH.track(p).catch(()=>{})}catch(e){}}
+function myState(){return{k:UID,nm:(S.name.trim()||"Anonyme").slice(0,24),tm:S.team.trim().slice(0,24),sc:S.score|0,
+  qi:S.v==="q"?S.i+(S.shown?1:0):(S.v==="end"?S.n:0),n:S.v==="q"||S.v==="end"?S.n:curCfg().n,dn:S.v==="end"?1:0}}
+function sendSt(){if(S.role!=="play"||!UP||RSTATE!=="on")return;LASTPUB=Date.now();try{UP.send({type:"broadcast",event:"st",payload:myState()})}catch(e){}}
+function pub(){if(S.role!=="play")return;clearTimeout(pubT);const w=Math.max(300,1200-(Date.now()-LASTPUB));pubT=setTimeout(sendSt,w);drawBoards()}
+function sendBoard(){if(!CH||S.role!=="host")return;const now=Date.now();
+ for(const k in PL){const p=PL[k];if(!p.qi&&!p.dn&&now-p.t>40000){delete PL[k];BDIRTY=true}}
+ if(!BDIRTY&&now-(sendBoard.t||0)<6000)return;BDIRTY=false;sendBoard.t=now;
+ const ps=Object.entries(PL).map(([k,p])=>[k,p.nm,p.tm,p.sc,p.qi,p.n,p.dn]);
+ try{CH.send({type:"broadcast",event:"board",payload:{go:HOSTGO?1:0,ps}})}catch(e){}drawBoards()}
 // ---- historique des sessions (stocké uniquement dans ce navigateur, côté animateur) ----
 let HID=null;
 function histLoad(){try{const h=JSON.parse(localStorage.getItem("qlive-hist")||"[]");return Array.isArray(h)?h:[]}catch(e){return[]}}
 function histSave(h){try{localStorage.setItem("qlive-hist",JSON.stringify(h.slice(0,40)))}catch(e){}}
-function recordSession(){if(!HID||S.role!=="host")return;const ps=PEERS.filter(p=>p.x.role==="p");if(!ps.length)return;
+function recordSession(){if(!HID||S.role!=="host")return;const ks=Object.keys(PL);if(!ks.length)return;
  const h=histLoad();let e=h.find(x=>x.id===HID);
  if(!e){e={id:HID,t:HID,code:codeOf(S.cfg),titre:PACK?PACK.titre:"",n:S.cfg.n,players:{}};h.unshift(e)}
- ps.forEach(p=>{const x=p.x;e.players[p.k]={nm:String(x.nm||"Anonyme").slice(0,24),tm:String(x.tm||"").slice(0,24),sc:Number(x.sc)||0,qi:Number(x.qi)||0,n:Number(x.n)||0,dn:x.dn?1:0}});
+ ks.forEach(k=>{const p=PL[k];e.players[k]={nm:p.nm,tm:p.tm,sc:p.sc,qi:p.qi,n:p.n,dn:p.dn}});
  histSave(h)}
 function fmtDate(t){const d=new Date(t);return d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})+" à "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
 function csvOf(e){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
  const rows=Object.values(e.players).sort((a,b)=>b.sc-a.sc);
  return "\ufeffRang;Nom;Équipe;Points;Questions répondues;Total;Terminé\n"+rows.map((p,i)=>[i+1,q(p.nm),q(p.tm),p.sc,p.qi,p.n,p.dn?"oui":"non"].join(";")).join("\n")}
 function downloadCsv(e){const b=new Blob([csvOf(e)],{type:"text/csv;charset=utf-8"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="quizzy-"+new Date(e.t).toISOString().slice(0,16).replace(/[:T]/g,"-")+".csv";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
-function sendGo(){try{CH.send({type:"broadcast",event:"go",payload:{pack:PACK}})}catch(e){}}
+function sendGo(){LASTGO=Date.now();try{CH.send({type:"broadcast",event:"go",payload:{pack:PACK}})}catch(e){}}
 function launch(){if(!PACK){S.err="Charge d'abord un pack de questions.";return}
  if(!CH||RSTATE!=="on"){S.err="Connexion au direct en cours. Réessaie dans un instant.";return}
- S.err="";HOSTGO=true;HID=Date.now();sendGo();track();recordSession()}
+ S.err="";HOSTGO=true;HID=Date.now();sendGo();BDIRTY=true;sendBoard();recordSession()}
 function joinSession(){if(!parseCode(S.codeIn)){S.err="Entre le code de session donné par ton formateur (ex. 10.123.20.0.k4x9).";return}
  S.err="";S.v="wait";S.back="wait"}
-function players(){return PEERS.filter(p=>p.x.role==="p").map(p=>{const x=p.x;
- return{me:p.me,nm:String(x.nm||"Anonyme").slice(0,24),tm:String(x.tm||"").slice(0,24),
- sc:Math.max(-99999,Math.min(99999,Number(x.sc)||0)),qi:Math.max(0,Number(x.qi)||0),n:Math.max(0,Number(x.n)||0),dn:x.dn?1:0}})
- .sort((a,b)=>b.sc-a.sc||b.qi-a.qi||a.nm.localeCompare(b.nm))}
+function players(){let ps;
+ if(S.role==="host")ps=Object.entries(PL).map(([k,p])=>({k,...p,me:false}));
+ else{const m=myState();ps=(BOARD?BOARD.ps:[]).filter(p=>p.k!==UID).map(p=>({...p,me:false}));
+  if(RSTATE==="on")ps.push({k:UID,nm:m.nm,tm:m.tm,sc:m.sc,qi:m.qi,n:m.n,dn:m.dn,me:true})}
+ return ps.sort((a,b)=>b.sc-a.sc||b.qi-a.qi||a.nm.localeCompare(b.nm))}
 function ordinal(i){return i===0?"1er":(i+1)+"e"}
-function fillState(e){e.textContent=RSTATE==="on"?"Classement en direct : connecté ("+players().length+" joueur"+(players().length>1?"s":"")+")":
+function fillState(e){e.textContent=RSTATE==="on"&&S.role==="play"&&!BOARD?"Connecté. En attente de l'écran du formateur…":RSTATE==="on"?"Classement en direct : connecté ("+players().length+" joueur"+(players().length>1?"s":"")+")":
  RSTATE==="connecting"?"Classement en direct : connexion…":
  RSTATE==="off"?"Classement en direct indisponible : connexion impossible, nouvelle tentative en cours. Ton score reste affiché sur ton écran."+(LASTERR?" ("+LASTERR+")":""):""}
 function fillMini(e){const ps=players();if(RSTATE!=="on"||!ps.length){e.textContent="Classement local : "+S.score+" pts";return}

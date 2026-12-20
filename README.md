@@ -63,7 +63,8 @@ Limites : 200 questions par pack, environ 150 Ko.
 
 - Aucune donnée n'est stockée en ligne : pas de base de données, pas de compte.
 - Les packs restent dans le navigateur de l'animateur (stockage local). Les élèves les reçoivent au lancement de la session, par le canal temps réel, et ils disparaissent à la fermeture.
-- Le temps réel passe par Supabase Realtime (diffusion et présence). Seuls transitent le prénom, le nom d'équipe, le score et l'avancement de chaque joueur.
+- Le temps réel passe par Supabase Realtime (diffusion uniquement). Chaque élève envoie son prénom, son équipe, son score et son avancement à l'animateur seul, qui rediffuse le classement à tous toutes les 2 secondes : la classe reste sous les quotas de l'offre gratuite (testé avec 26 joueurs).
+- L'historique des sessions est enregistré uniquement dans le navigateur de l'animateur, avec export CSV.
 
 ## Limites connues
 
