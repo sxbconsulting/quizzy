@@ -1,0 +1,44 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "promos": {
+      ".read": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true",
+      ".write": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true"
+    },
+    "packs": {
+      ".read": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true",
+      ".write": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true"
+    },
+    "live": {
+      ".write": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true",
+      "$code": {
+        "meta": { ".read": "auth != null" },
+        "pack": { ".read": "auth != null" }
+      }
+    },
+    "sessions": {
+      ".read": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true",
+      ".write": "auth != null && auth.token.email === 'EMAIL_DE_L_ANIMATEUR' && auth.token.email_verified === true",
+      "$code": {
+        "$sid": {
+          "players": {
+            ".read": "auth != null && root.child('live').child($code).child('meta/sid').val() === $sid",
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('live').child($code).child('meta/sid').val() === $sid",
+              ".validate": "newData.hasChildren(['nm', 'sc'])",
+              "nm": { ".validate": "newData.isString() && newData.val().length <= 24" },
+              "tm": { ".validate": "newData.isString() && newData.val().length <= 24" },
+              "sc": { ".validate": "newData.isNumber() && newData.val() >= -10000 && newData.val() <= 20000" },
+              "qi": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
+              "n": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
+              "dn": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+              "on": { ".validate": "newData.isBoolean()" },
+              "$other": { ".validate": false }
+            }
+          }
+        }
+      }
+    }
+  }
+}
