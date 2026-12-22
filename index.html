@@ -87,7 +87,7 @@ function importText(t){let d;
  LIB=LIB.filter(x=>x.titre!==p.titre);LIB.unshift(p);LIB=LIB.slice(0,20);applyPack(p);saveLib();
  S.err="";S.msg="Pack chargé : "+p.titre+" ("+p.questions.length+" questions).";S.packTxt=""}
 const L="ABCD";
-const base={v:"home",back:"home",role:"play",name:"",team:"",codeIn:"",err:"",shufA:true,
+const base={v:"home",back:"home",role:"play",name:"",team:"",promo:"",hf:"",codeIn:"",err:"",shufA:true,
  cfg:{n:10,parts:[1,2,3],timer:20,neg:false,mix:false,seed:Math.random().toString(36).slice(2,6)},
  order:[],perm:[],n:0,i:0,pick:null,shown:false,score:0,streak:0,maxStreak:0,log:[],jok:2,hidden:[],t0:0,timer:20,neg:false,flash:0,comeback:false,lastGain:0,lastTxt:""};
 let S=JSON.parse(JSON.stringify(base));
@@ -111,7 +111,7 @@ function curCfg(){if(S.role==="play"){return parseCode(S.codeIn)||{n:10,parts:[1
 // L'animateur rediffuse le classement à tous toutes les 2 s. Peu de messages : tient sous les quotas de l'offre gratuite.
 const SB_URL="https://yiuloyqlrvbptvgkuizl.supabase.co",SB_KEY="sb_publishable_3ZSKqale1-ekl-KDZUs6DQ_Y521ftcV";
 let SB=null;try{SB=window.supabase.createClient(SB_URL,SB_KEY,{realtime:{params:{eventsPerSecond:10}}})}catch(e){}
-const UID=Math.random().toString(36).slice(2,10);
+let UID=Math.random().toString(36).slice(2,10);
 let LASTERR="",CH=null,UP=null,HOSTGO=false,RECVGO=false,pubT=null,HBT=null,BRT=null,LASTPUB=0,LASTGO=0,LASTNEED=0,PL={},BOARD=null,BDIRTY=true;
 const clip=(v,m)=>String(v==null?"":v).slice(0,m),num=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||0));
 function roomNameNow(){if(S.role==="solo")return null;if(S.role==="host")return "s-"+codeOf(S.cfg);
@@ -156,12 +156,18 @@ function connect(name,tries){
  ch.subscribe((st,err)=>ok(st,err))}
 function askGo(){if(S.role!=="play"||RECVGO||S.v!=="wait"||!UP||!BOARD||!BOARD.go)return;if(Date.now()-LASTNEED<2500)return;LASTNEED=Date.now();
  try{UP.send({type:"broadcast",event:"need",payload:{}})}catch(e){}}
+function runKey(){const c=parseCode(S.codeIn);return c?codeOf(c):""}
+const RUNF=["order","perm","n","i","pick","shown","score","streak","maxStreak","log","jok","hidden","timer","neg","flash","comeback","lastTxt","v"];
+function saveRun(){if(S.role!=="play"||(S.v!=="q"&&S.v!=="end")||!PACK)return;const r={code:runKey(),titre:PACK.titre,t:Date.now(),uid:UID};RUNF.forEach(f=>r[f]=S[f]);try{localStorage.setItem("qlive-run",JSON.stringify(r))}catch(e){}}
+function loadRun(){try{const r=JSON.parse(localStorage.getItem("qlive-run")||"null");if(!r||r.code!==runKey()||Date.now()-r.t>4*3600e3)return null;return r}catch(e){return null}}
+function resumeRun(){const r=loadRun();if(!r||!PACK||r.titre!==PACK.titre||!Array.isArray(r.order)||!Array.isArray(r.perm)||r.perm.length!==Q.length||r.order.some(i=>!(i>=0&&i<Q.length)))return false;
+ RUNF.forEach(f=>S[f]=r[f]);S.back=S.v;S.t0=performance.now();S.err="";return true}
 function checkGo(){if(S.v!=="wait"||S.role!=="play")return;
- if(RECVGO&&Q.length){startGame();render()}}
+ if(RECVGO&&Q.length){if(!resumeRun())startGame();sendSt();render()}}
 function myState(){return{k:UID,nm:(S.name.trim()||"Anonyme").slice(0,24),tm:S.team.trim().slice(0,24),sc:S.score|0,
   qi:S.v==="q"?S.i+(S.shown?1:0):(S.v==="end"?S.n:0),n:S.v==="q"||S.v==="end"?S.n:curCfg().n,dn:S.v==="end"?1:0}}
 function sendSt(){if(S.role!=="play"||!UP||RSTATE!=="on")return;LASTPUB=Date.now();try{UP.send({type:"broadcast",event:"st",payload:myState()})}catch(e){}}
-function pub(){if(S.role!=="play")return;clearTimeout(pubT);const w=Math.max(300,1200-(Date.now()-LASTPUB));pubT=setTimeout(sendSt,w);drawBoards()}
+function pub(){if(S.role!=="play")return;saveRun();clearTimeout(pubT);const w=Math.max(300,1200-(Date.now()-LASTPUB));pubT=setTimeout(sendSt,w);drawBoards()}
 function sendBoard(){if(!CH||S.role!=="host")return;const now=Date.now();
  for(const k in PL){const p=PL[k];if(!p.qi&&!p.dn&&now-p.t>40000){delete PL[k];BDIRTY=true}}
  if(!BDIRTY&&now-(sendBoard.t||0)<6000)return;BDIRTY=false;sendBoard.t=now;
@@ -173,14 +179,14 @@ function histLoad(){try{const h=JSON.parse(localStorage.getItem("qlive-hist")||"
 function histSave(h){try{localStorage.setItem("qlive-hist",JSON.stringify(h.slice(0,40)))}catch(e){}}
 function recordSession(){if(!HID||S.role!=="host")return;const ks=Object.keys(PL);if(!ks.length)return;
  const h=histLoad();let e=h.find(x=>x.id===HID);
- if(!e){e={id:HID,t:HID,code:codeOf(S.cfg),titre:PACK?PACK.titre:"",n:S.cfg.n,players:{}};h.unshift(e)}
+ if(!e){e={id:HID,t:HID,code:codeOf(S.cfg),titre:PACK?PACK.titre:"",promo:S.promo.trim().slice(0,40),n:S.cfg.n,players:{}};h.unshift(e)}
  ks.forEach(k=>{const p=PL[k];e.players[k]={nm:p.nm,tm:p.tm,sc:p.sc,qi:p.qi,n:p.n,dn:p.dn}});
  histSave(h)}
 function fmtDate(t){const d=new Date(t);return d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"})+" à "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
 function csvOf(e){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
  const rows=Object.values(e.players).sort((a,b)=>b.sc-a.sc);
  return "\ufeffRang;Nom;Équipe;Points;Questions répondues;Total;Terminé\n"+rows.map((p,i)=>[i+1,q(p.nm),q(p.tm),p.sc,p.qi,p.n,p.dn?"oui":"non"].join(";")).join("\n")}
-function downloadCsv(e){const b=new Blob([csvOf(e)],{type:"text/csv;charset=utf-8"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="quizzy-"+new Date(e.t).toISOString().slice(0,16).replace(/[:T]/g,"-")+".csv";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function downloadCsv(e){const b=new Blob([csvOf(e)],{type:"text/csv;charset=utf-8"});const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="quizzy-"+(e.promo?e.promo.replace(/[^a-zA-Z0-9]+/g,"-")+"-":"")+new Date(e.t).toISOString().slice(0,16).replace(/[:T]/g,"-")+".csv";document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function sendGo(){LASTGO=Date.now();try{CH.send({type:"broadcast",event:"go",payload:{pack:PACK}})}catch(e){}}
 function launch(){if(!PACK){S.err="Charge d'abord un pack de questions.";return}
  if(!CH||RSTATE!=="on"){S.err="Connexion au direct en cours. Réessaie dans un instant.";return}
@@ -215,7 +221,7 @@ function fillBoard(c){c.replaceChildren();
 function drawBoards(){document.querySelectorAll(".board").forEach(fillBoard);document.querySelectorAll(".mini").forEach(fillMini);document.querySelectorAll(".rstate").forEach(fillState)}
 // ---- formulaire ----
 function field(label,key,ph,max){const w=el("div");const l=el("label",label);const i=document.createElement("input");i.type="text";i.id="f-"+key;i.value=S[key];i.placeholder=ph||"";i.maxLength=max||40;i.autocomplete="off";
- i.oninput=()=>{S[key]=i.value;S.err="";if(key==="name"||key==="team"){try{localStorage.setItem("e4-"+key,S[key])}catch(e){}pub()}};l.htmlFor=i.id;w.append(l,i);return w}
+ i.oninput=()=>{S[key]=i.value;S.err="";if(key==="name"||key==="team"){try{localStorage.setItem("e4-"+key,S[key])}catch(e){}pub()}if(key==="promo")try{localStorage.setItem("qlive-promo",S.promo)}catch(e){}};l.htmlFor=i.id;w.append(l,i);return w}
 function cfgUI(){const w=el("div",null,"box");w.append(el("h2","Réglages de la session"));
  const pool=poolOf(S.cfg.parts).length;
  w.append(el("p","Nombre de questions (maximum disponible : "+pool+")"));
@@ -264,7 +270,7 @@ function answer(orig){
  S.score+=gain;S.pick=orig;S.shown=true;S.log.push({qi,ok,pick:orig,t:Math.round(el0/100)/10});S.lastTxt=txt;pub()}
 function next(){if(S.i<S.n-1){S.i++;S.pick=null;S.shown=false;S.hidden=[];S.t0=performance.now()}else{S.v="end";S.back="end"}pub()}
 function joker(){if(S.jok<=0||S.hidden.length)return;const qi=S.order[S.i],good=Q[qi][3];const wrong=S.perm[qi].map((o,k)=>o!==good?k:-1).filter(k=>k>=0);const nh=Math.min(2,wrong.length-1);if(nh<1)return;S.hidden=shuf(wrong,Math.random).slice(0,nh);S.jok--}
-function title(acc){return acc>=.95?"Directeur commercial":acc>=.8?"Responsable de secteur":acc>=.6?"Conseiller commercial":acc>=.4?"Assistant commercial":"Stagiaire"}
+function title(acc){return acc>=.95?"Maîtrise totale":acc>=.8?"Très solide":acc>=.6?"Bonne base":acc>=.4?"En progression":"À retravailler"}
 function startTimer(){clearInterval(TICK);if(S.v!=="q"||S.shown||!S.timer)return;
  TICK=setInterval(()=>{const left=S.timer*1000-(performance.now()-S.t0);const f=$("tbar"),n=$("tnum");
   if(f)f.style.width=Math.max(0,100*left/(S.timer*1000))+"%";if(n)n.textContent=Math.max(0,Math.ceil(left/1000))+" s";
@@ -272,11 +278,11 @@ function startTimer(){clearInterval(TICK);if(S.v!=="q"||S.shown||!S.timer)return
 const $=id=>document.getElementById(id);
 function header(){const t=el("div",null,"top");t.append(el("span",S.v==="home"?"":(S.name||"Joueur")+(S.team?" · "+S.team:""),"soft"),btn("Corrigé",()=>{if(S.v!=="key")S.back=S.v;S.v="key"}));return t}
 function render(){
- clearInterval(TICK);app.replaceChildren();
+ clearInterval(TICK);app.replaceChildren();setTimeout(()=>{try{wake()}catch(e){}},0);
  if(S.v==="home"){
   app.append(header(),el("h1","Quizzy"),el("p",S.role==="play"?"Rejoins la session de ton formateur : saisis ton prénom et le code, ou scanne le QR code.":(PACK?PACK.titre+" · "+Q.length+" questions · "+Object.keys(PARTS).length+" partie"+(Object.keys(PARTS).length>1?"s":""):"Aucun pack chargé : importe un pack de questions pour commencer.")));
   app.append(row(...[["play","Je joue avec un code"],["solo","Je m'entraîne seul"],["host","J'anime la session"]].map(([k,t])=>btn(t,()=>{S.role=k;S.err=""},S.role===k?"on":""))));
-  if(S.role==="host"){const nh=histLoad().length;app.append(row(btn("Historique des sessions"+(nh?" ("+nh+")":""),()=>{S.v="hist";S.hid=null})))}
+  if(S.role==="host"){const nh=histLoad().length;app.append(field("Promo ou classe (sert à classer l'historique)","promo","ex. M1 CCI, BTS NDRC 2",40),row(btn("Historique des sessions"+(nh?" ("+nh+")":""),()=>{S.v="hist";S.hid=null;S.hf=""})))}
   if(S.role==="play"){
    app.append(field("Ton prénom ou pseudo","name","Ex. Camille",24),field("Nom de ton équipe (facultatif)","team","Ex. Les Négociateurs",24),field("Code de session donné par ton formateur","codeIn","Ex. 10.123.20.0.k4x9",30));
    const c=curCfg();app.append(el("p",parseCode(S.codeIn)?"Session : "+c.n+" questions, chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?", −50 pts par erreur":"")+(c.mix?", ordre mélangé.":"."):"Saisis le code donné par ton formateur pour rejoindre la session.","soft"));
@@ -297,7 +303,7 @@ function render(){
   const c=curCfg();
   app.append(header(),el("h1","Session en attente"),el("div",S.codeIn.trim(),"code"),
    el("p",c.n+" questions · chrono "+(c.timer?c.timer+" s":"désactivé")+(c.neg?" · −50 pts par erreur":"")+(c.mix?" · ordre des questions mélangé":""),"soft"),
-   el("p","En attendant que le formateur lance la session, la partie démarre toute seule pour tout le monde.","mine"));
+   el("p",S.resume?"Reprise de ta partie : elle repart là où tu l'avais laissée dès que l'écran du formateur répond.":"En attendant que le formateur lance la session, la partie démarre toute seule pour tout le monde.","mine"));
   const bd=el("div",null,"box");bd.append(el("h2","Joueurs connectés"),el("p",null,"soft rstate"),el("div",null,"board"));app.append(bd);
   app.append(row(btn("Quitter",()=>{S.v="home";S.back="home"})));
   ensureRoom(roomNameNow());pub();drawBoards();
@@ -327,11 +333,12 @@ function render(){
   const h=histLoad();const e=S.hid?h.find(x=>x.id===S.hid):null;
   if(!e){app.append(el("h1","Historique des sessions"),el("p","Les résultats sont enregistrés uniquement dans ce navigateur (aucun serveur). Ils restent consultables tant que tu n'effaces pas les données du navigateur.","soft"));
    if(!h.length)app.append(el("p","Aucune session enregistrée pour l'instant. Elles apparaissent ici après un « Lancer pour tous » avec au moins un joueur."));
-   h.forEach(x=>{const ps=Object.values(x.players);const b=el("div",null,"box");b.append(el("h3",fmtDate(x.t)),el("p",(x.titre||"Pack")+" · "+x.n+" questions · "+ps.length+" joueur"+(ps.length>1?"s":"")+(ps.length?" · 1er : "+ps.slice().sort((a,c)=>c.sc-a.sc)[0].nm:""),"soft"),
+   const prs=[...new Set(h.map(x=>x.promo||"Sans promo"))];if(prs.length>1)app.append(row(btn("Toutes",()=>S.hf="",S.hf?"":"on"),...prs.map(p=>btn(p,()=>S.hf=p,S.hf===p?"on":""))));
+   h.filter(x=>!S.hf||(x.promo||"Sans promo")===S.hf).forEach(x=>{const ps=Object.values(x.players);const b=el("div",null,"box");b.append(el("h3",(x.promo?x.promo+" · ":"")+fmtDate(x.t)),el("p",(x.titre||"Pack")+" · "+x.n+" questions · "+ps.length+" joueur"+(ps.length>1?"s":"")+(ps.length?" · 1er : "+ps.slice().sort((a,c)=>c.sc-a.sc)[0].nm:""),"soft"),
     row(btn("Voir le classement",()=>S.hid=x.id,"main"),btn("Supprimer",()=>{if(confirm("Supprimer cette session de l'historique ?"))histSave(histLoad().filter(y=>y.id!==x.id))})));app.append(b)});
    app.append(row(btn("Retour",()=>{S.v="home";S.back="home"})))}
   else{const ps=Object.values(e.players).sort((a,b)=>b.sc-a.sc||b.qi-a.qi||a.nm.localeCompare(b.nm));const max=Math.max(1,...ps.map(p=>p.sc));
-   app.append(el("h1","Résultats"),el("p",fmtDate(e.t)+" · "+(e.titre||"Pack")+" · "+e.n+" questions · code "+e.code,"soft"));
+   app.append(el("h1","Résultats"+(e.promo?" · "+e.promo:"")),el("p",fmtDate(e.t)+" · "+(e.titre||"Pack")+" · "+e.n+" questions · code "+e.code,"soft"));
    const bd=el("div",null,"box hb");bd.append(el("h3","Classement individuel"));const ol=el("ol");
    ps.forEach((p,k)=>{const li=el("li",null,k<3&&p.sc>0?"top3":"");li.append(el("b",ordinal(k)),el("span",p.nm+(p.tm?" · "+p.tm:""),"nm"),el("span",p.sc+" pts · "+(p.dn?"terminé":p.qi+"/"+(p.n||"?"))));
     const t=el("div",null,"track"),f=el("div",null,"fill");f.style.width=Math.max(0,Math.round(100*p.sc/max))+"%";t.append(f);li.append(t);ol.append(li)});bd.append(ol);
@@ -352,7 +359,13 @@ function render(){
 }
 loadLib();
 try{S.name=(localStorage.getItem("e4-name")||"").slice(0,24);S.team=(localStorage.getItem("e4-team")||"").slice(0,24)}catch(e){}
-try{const c=new URLSearchParams(location.search).get("c");if(c&&parseCode(c)){S.codeIn=c;S.role="play"}}catch(e){}
+try{const c=new URLSearchParams(location.search).get("c");if(c&&parseCode(c)){S.codeIn=c;S.role="play";const r=loadRun();if(r&&(r.v==="q"||r.v==="end")){S.v="wait";S.back="wait";S.resume=1;if(typeof r.uid==="string"&&/^[a-z0-9]{4,12}$/.test(r.uid))UID=r.uid}}}catch(e){}
+try{S.promo=(localStorage.getItem("qlive-promo")||"").slice(0,40)}catch(e){}
+// écran allumé pendant la session (animateur et élèves)
+let WL=null;function wake(){const on=(S.role==="host"&&!!ROOMNAME)||S.v==="q"||S.v==="wait";
+ if(on&&!WL&&navigator.wakeLock&&document.visibilityState==="visible")navigator.wakeLock.request("screen").then(l=>{WL=l;l.addEventListener("release",()=>{WL=null})}).catch(()=>{});
+ else if(!on&&WL){WL.release().catch(()=>{});WL=null}}
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")wake()});
 render();
 </script>
 </body>

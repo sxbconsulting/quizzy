@@ -111,7 +111,7 @@ function curCfg(){if(S.role==="play"){return parseCode(S.codeIn)||{n:10,parts:[1
 // L'animateur rediffuse le classement à tous toutes les 2 s. Peu de messages : tient sous les quotas de l'offre gratuite.
 const SB_URL="https://yiuloyqlrvbptvgkuizl.supabase.co",SB_KEY="sb_publishable_3ZSKqale1-ekl-KDZUs6DQ_Y521ftcV";
 let SB=null;try{SB=window.supabase.createClient(SB_URL,SB_KEY,{realtime:{params:{eventsPerSecond:10}}})}catch(e){}
-const UID=Math.random().toString(36).slice(2,10);
+let UID=Math.random().toString(36).slice(2,10);
 let LASTERR="",CH=null,UP=null,HOSTGO=false,RECVGO=false,pubT=null,HBT=null,BRT=null,LASTPUB=0,LASTGO=0,LASTNEED=0,PL={},BOARD=null,BDIRTY=true;
 const clip=(v,m)=>String(v==null?"":v).slice(0,m),num=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||0));
 function roomNameNow(){if(S.role==="solo")return null;if(S.role==="host")return "s-"+codeOf(S.cfg);
@@ -158,7 +158,7 @@ function askGo(){if(S.role!=="play"||RECVGO||S.v!=="wait"||!UP||!BOARD||!BOARD.g
  try{UP.send({type:"broadcast",event:"need",payload:{}})}catch(e){}}
 function runKey(){const c=parseCode(S.codeIn);return c?codeOf(c):""}
 const RUNF=["order","perm","n","i","pick","shown","score","streak","maxStreak","log","jok","hidden","timer","neg","flash","comeback","lastTxt","v"];
-function saveRun(){if(S.role!=="play"||(S.v!=="q"&&S.v!=="end")||!PACK)return;const r={code:runKey(),titre:PACK.titre,t:Date.now()};RUNF.forEach(f=>r[f]=S[f]);try{localStorage.setItem("qlive-run",JSON.stringify(r))}catch(e){}}
+function saveRun(){if(S.role!=="play"||(S.v!=="q"&&S.v!=="end")||!PACK)return;const r={code:runKey(),titre:PACK.titre,t:Date.now(),uid:UID};RUNF.forEach(f=>r[f]=S[f]);try{localStorage.setItem("qlive-run",JSON.stringify(r))}catch(e){}}
 function loadRun(){try{const r=JSON.parse(localStorage.getItem("qlive-run")||"null");if(!r||r.code!==runKey()||Date.now()-r.t>4*3600e3)return null;return r}catch(e){return null}}
 function resumeRun(){const r=loadRun();if(!r||!PACK||r.titre!==PACK.titre||!Array.isArray(r.order)||!Array.isArray(r.perm)||r.perm.length!==Q.length||r.order.some(i=>!(i>=0&&i<Q.length)))return false;
  RUNF.forEach(f=>S[f]=r[f]);S.back=S.v;S.t0=performance.now();S.err="";return true}
@@ -359,7 +359,7 @@ function render(){
 }
 loadLib();
 try{S.name=(localStorage.getItem("e4-name")||"").slice(0,24);S.team=(localStorage.getItem("e4-team")||"").slice(0,24)}catch(e){}
-try{const c=new URLSearchParams(location.search).get("c");if(c&&parseCode(c)){S.codeIn=c;S.role="play";const r=loadRun();if(r&&(r.v==="q"||r.v==="end")){S.v="wait";S.back="wait";S.resume=1}}}catch(e){}
+try{const c=new URLSearchParams(location.search).get("c");if(c&&parseCode(c)){S.codeIn=c;S.role="play";const r=loadRun();if(r&&(r.v==="q"||r.v==="end")){S.v="wait";S.back="wait";S.resume=1;if(typeof r.uid==="string"&&/^[a-z0-9]{4,12}$/.test(r.uid))UID=r.uid}}}catch(e){}
 try{S.promo=(localStorage.getItem("qlive-promo")||"").slice(0,40)}catch(e){}
 // écran allumé pendant la session (animateur et élèves)
 let WL=null;function wake(){const on=(S.role==="host"&&!!ROOMNAME)||S.v==="q"||S.v==="wait";
