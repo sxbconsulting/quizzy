@@ -75,3 +75,7 @@ Limites : 200 questions par pack, environ 150 Ko.
 ## Technique
 
 HTML, CSS et JavaScript sans framework ni étape de build. Bibliothèques chargées par CDN : Supabase JS v2 et qrcode-generator. Hébergement : GitHub Pages.
+
+- Promo ou classe : l'animateur indique la promo avant de lancer ; l'historique se filtre par promo et l'export CSV porte son nom.
+- Reprise : un élève qui recharge sa page (ou dont le téléphone décroche) reprend sa partie là où il l'avait laissée, avec son score.
+- L'écran reste allumé pendant la session, côté animateur et côté élève (si le navigateur le permet).
